@@ -1,6 +1,8 @@
 import { LitElement, css, html } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 
+type WachterSkillVariable = { name?: string; value?: string | null }
+
 type QueueTask = {
   id: string
   status: string
@@ -22,6 +24,8 @@ type QueueTask = {
     name?: string
     intVal?: number
   }>
+  /** The Wachter_Skill global variable: a { name, value } object or a one-item list of one. */
+  wachterSkill?: WachterSkillVariable | WachterSkillVariable[] | null
   callbackData?: { callbackStatus?: string }
   waitTimeMs?: number
   waitTimeMinutes?: number
@@ -101,6 +105,10 @@ query TaskDetailsParkedOverThreshold(
         phoneNumber
       }
       requiredSkills
+      wachterSkill: stringGlobalVariables(name: "Wachter_Skill") {
+        name
+        value
+      }
       callbackData {
         callbackStatus
       }
@@ -601,6 +609,25 @@ export class MyElement extends LitElement {
     return descriptions.length > 0 ? descriptions.join(', ') : 'None'
   }
 
+  /** The trimmed value of the call's Wachter_Skill global variable, or '' when it is missing or empty. */
+  private getWachterSkill(task: QueueTask) {
+    const variable = Array.isArray(task.wachterSkill) ? task.wachterSkill[0] : task.wachterSkill
+    return String(variable?.value ?? '').trim()
+  }
+
+  /**
+   * The Required Skills column: routing requirements when a call has them. Outdial
+   * calls carry none, so they show Wachter_Skill instead.
+   */
+  private formatTaskRequiredSkills(task: QueueTask) {
+    const requirements = this.formatRequiredSkills(task.requiredSkills)
+    if (requirements !== 'None') {
+      return requirements
+    }
+
+    return this.getWachterSkill(task) || 'None'
+  }
+
   private getPrimaryChannel(agent: ActiveAgentSession) {
     return Array.isArray(agent.channelInfo) ? agent.channelInfo[0] : undefined
   }
@@ -782,9 +809,16 @@ export class MyElement extends LitElement {
   }
 
   private getTaskSkillNames(task: QueueTask) {
-    return (task.requiredSkills ?? [])
+    const names = (task.requiredSkills ?? [])
       .map((skill) => String(skill.name ?? '').trim())
       .filter((skill) => skill.length > 0)
+    if (names.length > 0) {
+      return names
+    }
+
+    // Outdial calls have no routing requirements: match the skill filter on Wachter_Skill.
+    const wachterSkill = this.getWachterSkill(task)
+    return wachterSkill ? [wachterSkill] : []
   }
 
   private getAgentSkillNames(agent: ActiveAgentSession) {
@@ -862,8 +896,8 @@ export class MyElement extends LitElement {
           rightValue = right.connectedDuration
           break
         case 'requiredSkills':
-          leftValue = this.formatRequiredSkills(left.requiredSkills)
-          rightValue = this.formatRequiredSkills(right.requiredSkills)
+          leftValue = this.formatTaskRequiredSkills(left)
+          rightValue = this.formatTaskRequiredSkills(right)
           break
         case 'callback':
           leftValue = left.callbackData?.callbackStatus
@@ -1233,7 +1267,7 @@ export class MyElement extends LitElement {
                               <td>${task.origin || task.customer?.phoneNumber || 'Unknown'}</td>
                               <td>${task.destination || 'Unknown'}</td>
                               <td>${task.customer?.name || 'Unknown caller'}</td>
-                              <td>${this.formatRequiredSkills(task.requiredSkills)}</td>
+                              <td>${this.formatTaskRequiredSkills(task)}</td>
                               <td>${task.status || 'Unknown'}</td>
                               <td>${task.contactPriority ?? 0}</td>
                               <td>${task.transferCount ?? 0}</td>
@@ -1287,7 +1321,7 @@ export class MyElement extends LitElement {
                               <td>${task.destination || 'Unknown'}</td>
                               <td>${task.customer?.name || 'Unknown caller'}</td>
                               <td>${task.owner?.name || 'Unknown'}</td>
-                              <td>${this.formatRequiredSkills(task.requiredSkills)}</td>
+                              <td>${this.formatTaskRequiredSkills(task)}</td>
                               <td>${task.contactPriority ?? 0}</td>
                               <td>${task.transferCount ?? 0}</td>
                               <td>${task.connectedCount ?? 0}</td>
